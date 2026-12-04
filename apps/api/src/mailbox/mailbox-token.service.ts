@@ -40,14 +40,6 @@ export class MailboxTokenService {
 		return parseScopes(account?.scope);
 	}
 
-	async isConnected(userId: string, source: SyncSource): Promise<boolean> {
-		const scopes = await this.grantedScopes(
-			userId,
-			PROVIDER_FOR_SOURCE[source],
-		);
-		return scopes.has(SCOPE_FOR_SOURCE[source]);
-	}
-
 	async signInAccounts(userId: string): Promise<SignInAccount[]> {
 		return this.db.account.findMany({
 			where: { userId },
@@ -73,7 +65,12 @@ export class MailboxTokenService {
 	): Promise<TokenResult> {
 		const providerId = PROVIDER_FOR_SOURCE[source];
 
-		if (!(await this.isConnected(userId, source))) {
+		const account = await this.db.account.findFirst({
+			where: { userId, providerId },
+			select: { id: true, scope: true },
+		});
+
+		if (!account || !parseScopes(account.scope).has(SCOPE_FOR_SOURCE[source])) {
 			return {
 				outcome: "not-connected",
 				reason: `The ${source} scope has not been granted.`,
@@ -82,7 +79,7 @@ export class MailboxTokenService {
 
 		try {
 			const { accessToken } = await auth.api.getAccessToken({
-				body: { providerId, userId },
+				body: { accountId: account.id, userId },
 			});
 
 			if (!accessToken) {
